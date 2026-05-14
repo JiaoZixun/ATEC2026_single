@@ -8,7 +8,8 @@ import sys
 import os
 
 current_path = os.path.dirname(os.path.abspath(__file__))
-#sys.path.insert(0, current_path)
+if current_path not in sys.path:
+    sys.path.insert(0, current_path)
 
 from act.detr.backbone import build_backbone
 from act.detr.transformer import build_transformer
@@ -48,7 +49,7 @@ class Args:
 class Agent(nn.Module):
     def __init__(self, state_dim: int, act_dim: int, args: Args):
         super().__init__()
-        self.device = 'cuda'
+        self.device = 'cuda' if torch.cuda.is_available() else 'cpu'
         self.state_dim  = state_dim
         self.act_dim    = act_dim
         self.normalize  = T.Normalize(mean=[0.485, 0.456, 0.406],
@@ -103,9 +104,9 @@ class AlgSolution:
     _CONCAT_IMAGE_CHANNELS = 8
 
     def __init__(self):
-        self.device = 'cuda'
-        #ckpt = torch.load('../atec_robot_model/baseline/act/policy.pt', map_location=self.device)
-        ckpt = torch.load(current_path + '/policy_act.pt', map_location=self.device)
+        self.device = 'cuda' if torch.cuda.is_available() else 'cpu'
+        ckpt_path = self._resolve_checkpoint_path()
+        ckpt = torch.load(ckpt_path, map_location=self.device)
         norm_stats = ckpt["norm_stats"]
         state_dim  = norm_stats["state_mean"].shape[-1]
         act_dim    = norm_stats["action_mean"].shape[-1]
@@ -118,6 +119,13 @@ class AlgSolution:
         self.agent = Agent(state_dim, act_dim, train_args).to(self.device)
         self.agent.load_state_dict(ckpt[weight_key])
         self.agent.eval()
+        self._debug_enabled = os.environ.get("ATEC_DEBUG_SOLUTION", "0") == "1"
+        self._debug_path = os.environ.get(
+            "ATEC_DEBUG_LOG",
+            os.path.join(os.getcwd(), "logs", "solution_debug.log"),
+        )
+        if self._debug_enabled:
+            os.makedirs(os.path.dirname(self._debug_path), exist_ok=True)
 
         self.num_queries  = 30
         self.temporal_agg = True
@@ -134,10 +142,29 @@ class AlgSolution:
             device=self.device,
         )
         # Per-episode state
+        self._init_episode_state()
+
+
+    @staticmethod
+    def _resolve_checkpoint_path() -> str:
+        candidates = [
+            os.path.join(current_path, "policy_act.pt"),
+            os.path.join(current_path, "..", "atec_robot_model", "baseline", "act", "policy.pt"),
+            os.path.join(os.getcwd(), "atec_robot_model", "baseline", "act", "policy.pt"),
+        ]
+        for path in candidates:
+            if os.path.exists(path):
+                return path
+        raise FileNotFoundError(
+            "ACT checkpoint not found. Expected demo/policy_act.pt or "
+            "atec_robot_model/baseline/act/policy.pt."
+        )
+
+
+    def _init_episode_state(self) -> None:
         self._ts: int = 0
         self._action_history: deque = deque(maxlen=self.num_queries)
         self._last_action_seq: torch.Tensor | None = None
-
 
         startup_zero_steps = 25
         home_qpos_tolerance = 0.10
@@ -160,6 +187,18 @@ class AlgSolution:
         self._startup_step = 0
         self._home_stable_steps = 0
         self._home_done = False
+
+
+    def reset(self, **kwargs):
+        self._init_episode_state()
+        return {"message": "success"}
+
+
+    def _debug(self, message: str) -> None:
+        if not self._debug_enabled:
+            return
+        with open(self._debug_path, "a", encoding="utf-8") as fh:
+            fh.write(message + "\n")
 
 
     def _compute_home_action(self, proprio):
@@ -193,7 +232,10 @@ class AlgSolution:
         # Stage 1: output zero actions for the first few steps.
         if self._startup_step < self._startup_zero_steps:
             self._startup_step += 1
-            return {'action': torch.zeros((proprio.shape[0], self.agent.act_dim)).numpy().tolist(), 'giveup': False}
+            if self._startup_step in (1, self._startup_zero_steps):
+                self._debug(f"startup step={self._startup_step}")
+            action = torch.zeros((proprio.shape[0], self.agent.act_dim), device=self.device)
+            return {'action': action.cpu().numpy().tolist(), 'giveup': False}
 
         # Stage 2: move to teleop_home using only observations.
         if not self._home_done:
@@ -203,6 +245,11 @@ class AlgSolution:
                 self._ts = 0
                 self._action_history.clear()
                 self._last_action_seq = None
+                self._debug(f"home reached startup_step={self._startup_step}")
+            elif self._startup_step % 100 == 0:
+                qerr_max = torch.max(torch.abs(self.teleop_home_joint_pos - (proprio[:, self._QPOS_SLICE] + self.default_joint_pos))).item()
+                self._debug(f"home tracking step={self._startup_step} qerr_max={qerr_max:.4f}")
+            self._startup_step += 1
             return {'action': home_action.cpu().numpy().tolist(), 'giveup': False}
 
         # Recover absolute joint positions from relative obs.
@@ -212,7 +259,11 @@ class AlgSolution:
         model_obs = {"state": state}
 
         if self.agent.include_rgb:
-            rgb = obs["image"]["video_rgb"].to(self.device)
+            image_obs = obs.get("image", {})
+            rgb_src = image_obs.get("video_rgb", image_obs.get("ee_rgb"))
+            if rgb_src is None:
+                raise ValueError("RGB policy requires obs['image']['video_rgb'] or obs['image']['ee_rgb'].")
+            rgb = rgb_src.to(self.device)
             if rgb.shape[1] == 4:
                 rgb = rgb[:, :3]                               # drop alpha if RGBA/NCHW
             if rgb.ndim == 4 and rgb.shape[-1] == 4:
@@ -257,5 +308,10 @@ class AlgSolution:
 
         # Denormalise → env action format
         action = raw_action * self.act_std + self.act_mean
+        if self._ts % 100 == 0:
+            self._debug(
+                f"act ts={self._ts} action_min={action.min().item():.4f} "
+                f"action_max={action.max().item():.4f}"
+            )
         self._ts += 1
-        return {'action': action.tolist(), 'giveup': False}
+        return {'action': action.cpu().tolist(), 'giveup': False}

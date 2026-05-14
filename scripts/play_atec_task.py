@@ -16,6 +16,7 @@ solution = AlgSolution()
 parser = argparse.ArgumentParser(description="Play Atec Tasks (ENV only, no RL).")
 parser.add_argument("--video", action="store_true", default=False, help="Record videos during play.")
 parser.add_argument("--video_length", type=int, default=200, help="Length of the recorded video (in steps).")
+parser.add_argument("--max_steps", type=int, default=None, help="Maximum control steps to run before exiting.")
 parser.add_argument(
     "--disable_fabric", action="store_true", default=False, help="Disable fabric and use USD I/O operations."
 )
@@ -146,6 +147,8 @@ def play() -> tuple[float, float]:
             timestep += 1
             # If recording one video, exit after video_length steps
             if args_cli.video and timestep >= args_cli.video_length:
+                break
+            if args_cli.max_steps is not None and timestep >= args_cli.max_steps:
                 break
 
             # Real-time pacing

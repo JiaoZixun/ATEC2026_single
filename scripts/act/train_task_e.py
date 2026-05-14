@@ -309,8 +309,16 @@ if __name__ == '__main__':
     if args.num_demos is None:
         args.num_demos = dataset.num_traj
 
-    sampler       = RandomSampler(dataset, replacement=False)
-    batch_sampler = BatchSampler(sampler, batch_size=args.batch_size, drop_last=True)
+    if len(dataset) == 0:
+        raise ValueError(f"No samples found in demo dataset: {args.demo_path}")
+    effective_batch_size = min(args.batch_size, len(dataset))
+    if effective_batch_size != args.batch_size:
+        print(
+            f"[WARN] batch_size={args.batch_size} exceeds dataset size={len(dataset)}; "
+            f"using batch_size={effective_batch_size} for quick iteration."
+        )
+    sampler       = RandomSampler(dataset, replacement=True)
+    batch_sampler = BatchSampler(sampler, batch_size=effective_batch_size, drop_last=False)
     batch_sampler = IterationBasedBatchSampler(batch_sampler, args.total_iters)
     train_dataloader = DataLoader(
         dataset,

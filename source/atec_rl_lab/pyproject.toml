@@ -8,6 +8,13 @@ version = "0.2.1"
 description = "Reinforcement Learning Lab for ATEC 2026."
 dependencies = [
     "argcomplete",
+    "diffusers",
+    "h5py",
+    "psutil",
+    "tensorboard",
+    "torchvision",
+    "tyro",
+    "wandb",
 ]
 requires-python = ">=3.10"
 license = { text = "Apache 2.0" }
