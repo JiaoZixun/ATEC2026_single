@@ -61,7 +61,7 @@ def _rerandomize_objects(env: ManagerBasedRLEnv, rng: np.random.Generator) -> No
     env.unwrapped.sim.forward()
 
 
-_BASKET_MAX_Z = TABLE_TOP_Z + 0.1   # object must be below this to count as inside
+_BASKET_MAX_Z = TABLE_TOP_Z + 0.15  # match Task E reward/termination height band
 
 def check_objects_in_basket(env: ManagerBasedRLEnv, pick_objects: list[int]) -> bool:
     """Return True only if every picked object is inside the basket region and settled."""

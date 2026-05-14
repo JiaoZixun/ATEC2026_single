@@ -31,17 +31,12 @@ COPY --chown=admin:admin run.sh ./solution/
 COPY --chown=admin:admin requirements.txt ./solution/
 COPY --chown=admin:admin server.py ./solution/
 
-# demo1: 全 O demo
-COPY --chown=admin:admin solution_zero.py ./solution/solution.py
-
-# demo2: RL demo
-# COPY --chown=admin:admin solution_rl.py ./solution/solution.py
-# COPY --chown=admin:admin policy.pt ./solution/
-
-# demo3: ACT demo
-# COPY --chown=admin:admin solution_act.py ./solution/solution.py
-# COPY --chown=admin:admin act ./solution/act
-# COPY --chown=admin:admin policy_act.pt ./solution/policy_act.pt
+# Task E ACT solution. Run scripts/act/export_task_e_policy.py before building
+# so policy_act.pt is present in this directory for image submission.
+COPY --chown=admin:admin solution.py ./solution/solution.py
+COPY --chown=admin:admin solution_act.py ./solution/solution_act.py
+COPY --chown=admin:admin act ./solution/act
+COPY --chown=admin:admin policy_act.pt ./solution/policy_act.pt
 
 
 # 赋予 run.sh 可执行权限（不要改）

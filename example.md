@@ -93,3 +93,18 @@ python scripts/play_atec_task.py --task ATEC-TaskE-Piper --enable_cameras
 Note: `./atec_robot_model/baseline/act/policy.pt` is the provided baseline checkpoint. You can replace it with your own trained policy path in `demo/solution`.
 
 ![baseline act demo](./doc/baseline_act.gif)
+
+### 3.4 Quick Iteration for Track 2
+
+For a short smoke test on local resources, collect a small randomized Task E
+dataset, train briefly, export the checkpoint, and run visual evaluation:
+
+```bash
+PYTHON_BIN=/home/data/isaac_sim_45/isaac-sim/python.sh \
+NUM_DEMOS=4 TOTAL_ITERS=500 BATCH_SIZE=32 \
+bash scripts/act/quick_task_e.sh
+```
+
+For longer runs, increase `NUM_DEMOS` first, then `TOTAL_ITERS`. The exported
+submission checkpoint is `demo/policy_act.pt`, which is loaded by
+`demo/solution.py`.

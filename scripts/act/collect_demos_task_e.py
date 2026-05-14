@@ -50,6 +50,7 @@ from task_e.collector import check_objects_in_basket, collect_one_demo
 def build_env(pick_objects: list[int], need_camera: bool) -> ManagerBasedRLEnv:
     import time
     cfg = TaskEEnvPiperCfg()
+    cfg.sim.use_fabric = False
     cfg.seed              = int(time.time_ns() % (2**31))   # random seed each call
     cfg.scene.num_envs    = 1
     cfg.episode_length_s  = 40.0 * len(pick_objects) + 10.0
@@ -139,6 +140,11 @@ def main() -> None:
     attempt = 0
     while n_ok < args_cli.num_demos:
         attempt += 1
+        if args_cli.max_attempts is not None and attempt > args_cli.max_attempts:
+            raise RuntimeError(
+                f"Collected {n_ok}/{args_cli.num_demos} successful demos after "
+                f"{args_cli.max_attempts} attempts."
+            )
         print(f"\n[INFO] Demo {n_ok + 1}/{args_cli.num_demos}  (attempt {attempt})")
 
         data = collect_one_demo(
